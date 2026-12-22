@@ -301,7 +301,7 @@ class NexoraOverlayService : Service(), ViewModelStoreOwner {
 
         // Status / thinking indicator
         thinkingIndicator = TextView(this).apply {
-            text = "Thinking…"
+            text = "Local model working…"
             setTextColor(orange)
             textSize = sp(12f)
             visibility = View.GONE
