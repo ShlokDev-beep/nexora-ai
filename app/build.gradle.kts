@@ -5,7 +5,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.android.legacy.kapt)
+    alias(libs.plugins.ksp)
     alias(libs.plugins.compose.compiler)
 }
 
@@ -152,7 +152,7 @@ dependencies {
     // Room (built-in KAPT - no plugin needed, just use kapt configuration)
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
-    kapt("androidx.room:room-compiler:2.6.1")
+    ksp("androidx.room:room-compiler:2.8.5")
 
     // OkHttp
     implementation(libs.okhttp)
