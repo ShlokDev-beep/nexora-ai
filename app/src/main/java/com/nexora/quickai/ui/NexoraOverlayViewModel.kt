@@ -36,7 +36,7 @@ sealed interface OverlayState {
 class NexoraOverlayViewModel(private val app: Application) : AndroidViewModel(app) {
     private val config = NexoraConfig(app)
     private val repository = NexoraRepository(app)
-    private val apiClient = OllamaApiClient()
+    private val apiClient = OllamaApiClient(app)
     private var currentModel = ""
     private var memoryEnabled = false
     private var memoryManager: MemoryManager? = null
@@ -119,7 +119,7 @@ class NexoraOverlayViewModel(private val app: Application) : AndroidViewModel(ap
         val manager = memoryManager
         expanded = true
         status = null
-        streamingContent = "Waiting for local model…"
+        streamingContent = "Starting or waiting for local Ollama…"
         render()
         sendJob = viewModelScope.launch {
             var assistantMessage: Message? = null
