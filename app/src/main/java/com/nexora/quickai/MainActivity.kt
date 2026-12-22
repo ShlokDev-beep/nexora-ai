@@ -54,9 +54,12 @@ class MainActivity : ComponentActivity() {
             finish()
             overridePendingTransition(0, 0)
         } catch (e: Exception) {
-            overlayStarted = false
-            Toast.makeText(this, "Could not start NEXORA: ${e.message}", Toast.LENGTH_LONG).show()
-        }
+                val errorMsg = e.message
+                    ?.takeIf { it.isNotBlank() && it != "NULL" }
+                    ?: "Unknown error"
+                overlayStarted = false
+                Toast.makeText(this, "Could not start NEXORA: $errorMsg", Toast.LENGTH_LONG).show()
+            }
     }
 
     private fun showPermissionScreen() {

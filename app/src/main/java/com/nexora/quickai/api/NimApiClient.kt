@@ -110,9 +110,13 @@ class NimApiClient(
     }
 
     private fun readableError(e: Throwable): String {
-        var message = e.message ?: "No error details"
-
-        if (apiKey.isNotEmpty()) {
+        var message = e.message
+        // Handle null, empty, or "NULL" message values
+        if (message == null || message.isBlank() || message == "NULL") {
+            message = "No error details"
+        }
+        // Redact API key from message if present
+        if (apiKey.isNotBlank()) {
             message = message.replace(apiKey, "[REDACTED]")
         }
 

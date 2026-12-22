@@ -161,7 +161,11 @@ class NexoraOverlayViewModel(private val app: Application) : AndroidViewModel(ap
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                status = "Request failed: ${e.message ?: "Unknown error"}"
+                // Build a user-friendly error message, handling null/"NULL" messages
+                val errorMsg = e.message
+                    ?.takeIf { it.isNotBlank() && it != "NULL" }
+                    ?: "Unknown error"
+                status = "Request failed: $errorMsg"
             } finally {
                 withContext(NonCancellable) {
                     try { assistantMessage?.let { repository.deleteMessage(it.id) } }

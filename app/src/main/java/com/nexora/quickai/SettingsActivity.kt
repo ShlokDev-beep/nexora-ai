@@ -65,7 +65,12 @@ fun SettingsScreen(viewModel: NexoraOverlayViewModel, onClose: () -> Unit) {
                 }
                 status = "Data exported"
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { status = "Export failed: ${e.message}" }
+            catch (e: Exception) {
+                val errorMsg = e.message
+                    ?.takeIf { it.isNotBlank() && it != "NULL" }
+                    ?: "Unknown error"
+                status = "Export failed: $errorMsg"
+            }
             finally { busy = false }
         }
     }
@@ -79,7 +84,12 @@ fun SettingsScreen(viewModel: NexoraOverlayViewModel, onClose: () -> Unit) {
                 }
                 status = if (viewModel.importData(json)) "Import completed" else "Invalid backup; existing data was preserved"
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { status = "Import failed: ${e.message}" }
+            catch (e: Exception) {
+                val errorMsg = e.message
+                    ?.takeIf { it.isNotBlank() && it != "NULL" }
+                    ?: "Unknown error"
+                status = "Import failed: $errorMsg"
+            }
             finally { busy = false }
         }
     }
@@ -124,13 +134,17 @@ fun SettingsScreen(viewModel: NexoraOverlayViewModel, onClose: () -> Unit) {
                             status = "Found ${models.size} models"
                         } catch (e: CancellationException) { throw e }
 catch (e: Exception) {
-    status = "Model fetch failed: ${e.javaClass.name}"
-    android.util.Log.e(
-        "NEXORA_NIM",
-        e.javaClass.name + " | " +
-            e.stackTrace.take(10).joinToString(" | ")
-    )
-}                        finally { busy = false }
+                // Build a user-friendly error message, handling null/"NULL" messages
+                val errorMsg = e.message
+                    ?.takeIf { it.isNotBlank() && it != "NULL" }
+                    ?: "Unknown error"
+                status = "Model fetch failed: ${e.javaClass.name}"
+                android.util.Log.e(
+                    "NEXORA_NIM",
+                    "${e.javaClass.name}: $errorMsg | " +
+                        e.stackTrace.take(10).joinToString(" | ")
+                )
+            }                        finally { busy = false }
                     }
                 }
             ) { Text("Fetch models") }
@@ -198,7 +212,12 @@ catch (e: Exception) {
                             if (action == "Clear conversation") viewModel.clearConversation() else viewModel.clearMemories()
                             status = "Data cleared"
                         } catch (e: CancellationException) { throw e }
-                        catch (e: Exception) { status = "Could not clear data: ${e.message}" }
+                        catch (e: Exception) {
+                val errorMsg = e.message
+                    ?.takeIf { it.isNotBlank() && it != "NULL" }
+                    ?: "Unknown error"
+                status = "Could not clear data: $errorMsg"
+            }
                         finally { busy = false }
                     }
                 }) { Text("Continue") }
