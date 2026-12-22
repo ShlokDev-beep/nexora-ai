@@ -95,10 +95,20 @@ class NexoraOverlayViewModel(private val app: Application) : AndroidViewModel(ap
         }
     }
 
-    suspend fun fetchAvailableModels(key: String): Result<List<String>> {
-        if (key.isBlank()) return Result.failure(IllegalArgumentException("Enter an API key"))
+    suspend fun fetchAvailableModels(key: String): Result<List<String>> =
+    withContext(kotlinx.coroutines.Dispatchers.IO) {
+        if (key.isBlank()) {
+            return@withContext Result.failure(
+                IllegalArgumentException("Enter an API key")
+            )
+        }
+
         val client = NimApiClient(key.trim())
-        return try { client.fetchModels() } finally { client.shutdown() }
+        try {
+            client.fetchModels()
+        } finally {
+            client.shutdown()
+        }
     }
 
     suspend fun configure(apiKey: String, model: String, enableMemory: Boolean): Result<Unit> {
