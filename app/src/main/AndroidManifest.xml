@@ -19,6 +19,7 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false"
+        android:networkSecurityConfig="@xml/nexora_network_security"
         tools:replace="android:usesCleartextTraffic">
 
         <!-- Disable Code On The Go LogSender startup provider -->
