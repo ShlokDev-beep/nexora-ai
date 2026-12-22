@@ -1,3 +1,4 @@
+
 name: Build APK
 
 on:
@@ -8,29 +9,32 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
-      
-      - name: Set up JDK 17
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '17'
-          
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          api-level: 36
-          ndk-version: r27b
-          
-      - name: Grant gradlew permission
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+
+      - name: Grant Gradle permissions
         run: chmod +x gradlew
-        
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug
-        
+
+      - name: Build APK
+        run: ./gradlew assembleDebug --stacktrace
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: nexora-ai-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Nexora-AI
+          path: '**/build/outputs/apk/debug/*.apk'
