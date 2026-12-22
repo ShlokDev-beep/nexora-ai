@@ -1,3 +1,10 @@
+## 6.0 Local
+
+- Replaced cloud inference with local Ollama streaming and Qwen3 0.6B default.
+- Removed NVIDIA key requirements, bounded the prompt and output, disabled thinking.
+- Local keyword-based memory; existing database and backup format retained.
+- Unchanged Android assistant service, overlay and build toolchain.
+
 # Changelog
 
 ## v5.0 (2026-12-22) — Independent Edition
