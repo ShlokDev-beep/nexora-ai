@@ -4,15 +4,17 @@ Private Android floating assistant connected to Ollama on the same phone. No NVI
 
 ## Setup
 
-Install Ollama in Termux on the phone, then start it in one Termux session:
+Install and open Termux, install Ollama at its standard executable path ($PREFIX/bin/ollama), and edit ~/.termux/termux.properties to contain:
 
-    OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NO_CLOUD=1 ollama serve
+    allow-external-apps = true
 
-In another Termux session, download the default model:
+Run termux-reload-settings in Termux. This enables command execution for apps explicitly granted Termux's RUN_COMMAND permission, so grant it only to trusted apps. In NEXORA Settings tap "Allow automatic Ollama startup", approve the Android permission (under App permissions > Additional permissions if necessary), then tap Fetch models. NEXORA starts a fixed Ollama command in Termux's background, with loopback binding and cloud features disabled, and waits for the local API. When the server is already running, it is reused. If the server stops, the next fetch or chat attempts to restart it. No root or boot service is needed.
+
+With the local server running, download the model once in Termux:
 
     ollama pull qwen3:0.6b
 
-Leave the server running. In NEXORA Settings, fetch local models, select qwen3:0.6b, and save/check connection. Start Ollama again after reboot or if Android stops Termux. The model is downloaded separately, not bundled in the APK. Model download needs internet; local chat works offline once installed. Speech recognition may still use the phone's configured speech engine and internet.
+Fetch models again and select qwen3:0.6b. Save/check connection. The server is started on demand rather than at boot; Android may stop Termux under memory pressure, and may restrict background launches. If a launch is blocked, open NEXORA Settings and tap Fetch models. Use a trusted local Ollama server only; an existing server should also be configured with OLLAMA_NO_CLOUD=1. The model is downloaded separately, not bundled in the APK. Model download needs internet; local chat works offline once installed. Speech recognition may still use the phone's configured speech engine and internet.
 
 ## Features
 
@@ -32,4 +34,4 @@ The app retains the package ID com.nexora.quickai; Android requires an APK signe
 
 ## Privacy and limitations
 
-NEXORA uses a fixed loopback endpoint with no redirects or API credentials. The Ollama server should stay bound to the loopback address with cloud features disabled. It runs independently of the Android app. A small model can be wrong or slow and may be stopped by Android under memory pressure. Chat and memory are saved locally, and exports are readable JSON. Do not store secrets in conversations or memories. Legacy cloud credentials are removed from preferences when the local configuration is initialized.
+NEXORA uses a fixed loopback endpoint with no redirects or API credentials. The Ollama server should stay bound to the loopback address with cloud features disabled. Ollama still runs in Termux independently of the Android app. The app can start it through a fixed command after explicit permission; prompts never become shell commands. A small model can be wrong or slow and may be stopped by Android under memory pressure. Chat and memory are saved locally, and exports are readable JSON. Do not store secrets in conversations or memories. Legacy cloud credentials are removed from preferences when the local configuration is initialized.
