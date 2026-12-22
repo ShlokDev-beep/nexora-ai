@@ -69,7 +69,7 @@ class NexoraOverlayService : Service(), ViewModelStoreOwner {
     private val markdown by lazy {
         Markwon.builder(this)
             .usePlugin(StrikethroughPlugin.create())
-            .usePlugin(TablePlugin.create())
+            .usePlugin(TablePlugin.create(this))
             .build()
     }
 
