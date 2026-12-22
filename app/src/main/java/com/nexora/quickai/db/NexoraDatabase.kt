@@ -18,13 +18,11 @@ abstract class NexoraDatabase : RoomDatabase() {
 
         fun getInstance(context: Context): NexoraDatabase {
             return INSTANCE ?: synchronized(this) {
-                val instance = Room.databaseBuilder(
+                INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     NexoraDatabase::class.java,
                     "nexora_database"
-                ).fallbackToDestructiveMigration().build()
-                INSTANCE = instance
-                instance
+                ).build().also { INSTANCE = it }
             }
         }
     }

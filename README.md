@@ -25,13 +25,15 @@ Private, cloud-powered Android AI assistant. Floating overlay interface backed b
 ### Code On The Go (on device)
 
 1. Import project folder
-2. Run `:app:assembleDebug`
-3. Install APK
+2. Edit project files in COTG. KSP2 may not compile locally on COTG.
+3. Push to GitHub Actions to compile and install the resulting APK.
 
-### Android Studio / CLI
+### GitHub Actions / CLI
+
+The workflow provisions Gradle 9.6.1, Java 17 and Android SDK 36. The source archive does not include a complete Gradle wrapper.
 
 ```bash
-./gradlew assembleDebug
+gradle :app:assembleDebug
 ```
 
 ## Setup
@@ -40,7 +42,7 @@ Private, cloud-powered Android AI assistant. Floating overlay interface backed b
 2. Tap floating pill → Settings (gear icon)
 3. Enter your NVIDIA NIM API key
 4. Fetch models → select one
-5. Tap Connect
+5. Optionally enable automatic memory, then tap Connect. Reopen the overlay after closing Settings.
 
 ## Usage
 
@@ -49,7 +51,7 @@ Private, cloud-powered Android AI assistant. Floating overlay interface backed b
 - **Auto-expands** → shows history, scrolls to latest
 - **Drag** → move anywhere on screen
 - **Settings** → gear icon in expanded view
-- **Close** → X button collapses to pill
+- **Close** → X closes the overlay; the up-arrow collapses to the pill
 
 ## Architecture
 
@@ -78,13 +80,14 @@ API key encrypted in `SharedPreferences` via Android Keystore.
 
 1. Export conversations/memories from Open WebUI as JSON
 2. Transform to NEXORA format (see `MIGRATION.md`)
-3. In Settings → Import Data (paste JSON in clipboard)
+3. In Settings → Import Data (select JSON file)
 
 ## Privacy
 
 - No telemetry, no tracking
 - Conversations + relevant memories sent to NVIDIA NIM only
-- API key never leaves device (Keystore)
+- API key is encrypted at rest; it is sent in the HTTPS Authorization header to NVIDIA for authentication
+- Automatic memory is opt-in. The Room database and exported JSON are not encrypted by the app.
 - No local model execution
 
 ## License

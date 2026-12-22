@@ -172,9 +172,9 @@ Run: `python3 migrate.py`
 
 1. Copy `nexora_import.json` to phone
 2. Open NEXORA AI → Settings (gear icon)
-3. Copy JSON content to clipboard
+3. Save JSON in a file and select it using the Android file picker
 4. Tap **Import Data**
-5. App restarts with migrated data
+5. Wait for the success message; reopen the overlay to view migrated data
 
 ## Notes
 
@@ -191,4 +191,4 @@ If you prefer not to script:
 1. Open `owui_export.json` in editor
 2. Copy the `messages` array from your main chat
 3. Manually construct the NEXORA format above
-4. Paste into clipboard → Import
+4. Select the JSON file in Settings → Import Data

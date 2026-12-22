@@ -1,48 +1,37 @@
 package com.nexora.quickai
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
-import android.provider.Settings
-import android.text.InputType
-import android.util.Base64
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.ViewModelProvider
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewModelScope
-import com.nexora.quickai.db.NexoraRepository
+import com.nexora.quickai.config.NexoraConfig
 import com.nexora.quickai.ui.NexoraOverlayViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class SettingsActivity : ComponentActivity() {
-
-    private val viewModel: NexoraOverlayViewModel by viewModels()
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val viewModel = ViewModelProvider(this)[NexoraOverlayViewModel::class.java]
         setContent {
             MaterialTheme {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    SettingsScreen(viewModel = viewModel)
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    SettingsScreen(viewModel, onClose = { finish() })
                 }
             }
         }
@@ -50,292 +39,164 @@ class SettingsActivity : ComponentActivity() {
 }
 
 @Composable
-fun SettingsScreen(viewModel: NexoraOverlayViewModel) {
+fun SettingsScreen(viewModel: NexoraOverlayViewModel, onClose: () -> Unit) {
     val context = LocalContext.current
-    var apiKey by remember { mutableStateOf("") }
-    var selectedModel by remember { mutableStateOf("") }
-    var models by remember { mutableStateOf(listOf<String>()) }
-    var isLoading by remember { mutableStateOf(false) }
-    var statusMessage by remember { mutableStateOf("") }
-    val isConfigured = viewModel.isConfigured.value
+    val config = remember { NexoraConfig(context) }
+    val scope = rememberCoroutineScope()
+    var apiKey by remember { mutableStateOf(runCatching { config.readApiKey() }.getOrDefault("")) }
+    var selectedModel by remember { mutableStateOf(config.model) }
+    var memoryEnabled by remember { mutableStateOf(config.memoryEnabled) }
+    var models by remember { mutableStateOf(emptyList<String>()) }
+    var showKey by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    var confirmation by remember { mutableStateOf<String?>(null) }
+    val configured by viewModel.isConfigured.collectAsState()
 
-    if (isConfigured) {
-        // Show current config
-        val prefs = context.getSharedPreferences("nexora_v5", 0)
-        apiKey = prefs.getString("api_key", "") ?: ""
-        selectedModel = prefs.getString("selected_model", "") ?: ""
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) scope.launch {
+            busy = true
+            try {
+                val json = viewModel.exportData()
+                withContext(Dispatchers.IO) {
+                    val stream = context.contentResolver.openOutputStream(uri, "wt") ?: error("Cannot open destination")
+                    stream.bufferedWriter().use { it.write(json) }
+                }
+                status = "Data exported"
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { status = "Export failed: ${e.message}" }
+            finally { busy = false }
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            busy = true
+            try {
+                val json = withContext(Dispatchers.IO) {
+                    val stream = context.contentResolver.openInputStream(uri) ?: error("Cannot read file")
+                    stream.bufferedReader().use { it.readText() }
+                }
+                status = if (viewModel.importData(json)) "Import completed" else "Invalid backup; existing data was preserved"
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { status = "Import failed: ${e.message}" }
+            finally { busy = false }
+        }
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.Top,
-        horizontalAlignment = Alignment.CenterHorizontally
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("NEXORA AI Settings", style = MaterialTheme.typography.headlineLarge)
-        Spacer(Modifier.height(8.dp))
-        Text("Configure your NVIDIA NIM connection", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(24.dp))
-
-        // NVIDIA notice
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer
-            )
-        ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("NEXORA AI Settings", style = MaterialTheme.typography.headlineSmall)
+            TextButton(onClick = onClose) { Text("Close") }
+        }
+        Card {
             Text(
-                text = "This app sends your conversation and relevant memories to NVIDIA NIM for processing. Your API key is stored locally using Android Keystore encryption.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
+                "Messages are sent to NVIDIA NIM. If automatic memory is enabled, relevant memories and recent messages may also be sent. " +
+                    "The API key is encrypted using Android Keystore. Avoid sharing sensitive information.",
+                Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall
             )
         }
-
-        Spacer(Modifier.height(16.dp))
-
-        // API Key
         OutlinedTextField(
-            value = apiKey,
-            onValueChange = { apiKey = it },
-            label = { Text("NVIDIA NIM API Key") },
-            placeholder = { Text("Enter your API key") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions.Default,
-            modifier = Modifier.fillMaxWidth(),
-            visualTransformation = if (apiKey.isNotBlank()) PasswordVisualTransformation() else VisualTransformation.None,
-            trailingIcon = {
-                IconButton(onClick = {
-                    // Toggle visibility - simplified
-                }) {
-                    Icon(
-                        imageVector = androidx.compose.material.icons.Icons.Default.Visibility,
-                        contentDescription = "Toggle visibility"
-                    )
+            apiKey, { apiKey = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("NVIDIA NIM API key") },
+            visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = { TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "Hide" else "Show") } }
+        )
+        OutlinedTextField(
+            selectedModel, { selectedModel = it }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Model ID") }, singleLine = true,
+            placeholder = { Text("Fetch models or enter an ID") }
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                enabled = !busy && apiKey.isNotBlank(),
+                onClick = {
+                    scope.launch {
+                        busy = true
+                        try {
+                            val result = viewModel.fetchAvailableModels(apiKey)
+                            models = result.getOrThrow().distinct().sorted()
+                            if (selectedModel !in models) selectedModel = models.firstOrNull().orEmpty()
+                            expanded = models.isNotEmpty()
+                            status = "Found ${models.size} models"
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { status = "Could not fetch models: ${e.message}" }
+                        finally { busy = false }
+                    }
                 }
+            ) { Text("Fetch models") }
+            Box {
+                OutlinedButton(enabled = models.isNotEmpty() && !busy, onClick = { expanded = true }) { Text("Select model") }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    models.forEach { model ->
+                        DropdownMenuItem(text = { Text(model) }, onClick = {
+                            selectedModel = model
+                            expanded = false
+                        })
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Automatic memory", style = MaterialTheme.typography.titleSmall)
+                Text("Opt in to save and retrieve useful non-sensitive facts.", style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(checked = memoryEnabled, onCheckedChange = { memoryEnabled = it }, enabled = !busy)
+        }
+        Button(
+            modifier = Modifier.fillMaxWidth(), enabled = !busy && apiKey.isNotBlank() && selectedModel.isNotBlank(),
+            onClick = {
+                scope.launch {
+                    busy = true
+                    try {
+                        viewModel.configure(apiKey, selectedModel.trim(), memoryEnabled).getOrThrow()
+                        status = "Configuration saved"
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { status = "Connection failed: ${e.message}" }
+                    finally { busy = false }
+                }
+            }
+        ) { Text(if (configured) "Update configuration" else "Connect") }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
+        HorizontalDivider()
+        Text("Data management", style = MaterialTheme.typography.titleMedium)
+        Text("Exported JSON contains conversation and memory data in readable form, but no API key.", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(enabled = !busy, onClick = { exportLauncher.launch("nexora-backup.json") }) { Text("Export data") }
+            OutlinedButton(enabled = !busy, onClick = { confirmation = "Import data" }) { Text("Import data") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(enabled = !busy, onClick = { confirmation = "Clear conversation" }) { Text("Clear chat") }
+            OutlinedButton(enabled = !busy, onClick = { confirmation = "Clear memories" }) { Text("Clear memory") }
+        }
+    }
+    confirmation?.let { action ->
+        AlertDialog(
+            onDismissRequest = { confirmation = null },
+            title = { Text(action) },
+            text = { Text(if (action == "Import data") "Importing replaces your existing conversation and memory after the file is validated." else "This permanently deletes the selected local data.") },
+            dismissButton = { TextButton(onClick = { confirmation = null }) { Text("Cancel") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmation = null
+                    if (action == "Import data") {
+                        importLauncher.launch(arrayOf("application/json", "text/plain"))
+                    } else scope.launch {
+                        busy = true
+                        try {
+                            if (action == "Clear conversation") viewModel.clearConversation() else viewModel.clearMemories()
+                            status = "Data cleared"
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { status = "Could not clear data: ${e.message}" }
+                        finally { busy = false }
+                    }
+                }) { Text("Continue") }
             }
         )
-
-        Spacer(Modifier.height(16.dp))
-
-        // Model Selection
-        if (models.isNotEmpty()) {
-            Text("Select Model", style = MaterialTheme.typography.labelLarge)
-            Spacer(Modifier.height(8.dp))
-            DropdownMenuExample(models = models, selectedModel = selectedModel, onModelSelected = { selectedModel = it })
-            Spacer(Modifier.height(16.dp))
-        }
-
-        // Buttons
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Button(
-                onClick = {
-                    if (apiKey.isBlank()) {
-                        statusMessage = "Enter API key"
-                        return@Button
-                    }
-                    if (selectedModel.isBlank() && models.isNotEmpty()) {
-                        statusMessage = "Select a model"
-                        return@Button
-                    }
-                    isLoading = true
-                    statusMessage = "Connecting…"
-                    viewModel.configure(apiKey, selectedModel)
-                },
-                modifier = Modifier.weight(1f),
-                enabled = !isLoading
-            ) {
-                if (isLoading) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Connecting…")
-                } else {
-                    Text(if (isConfigured) "Update" else "Connect")
-                }
-            }
-
-            if (isConfigured) {
-                OutlinedButton(
-                    onClick = { fetchModels() },
-                    modifier = Modifier.weight(1f),
-                    enabled = !isLoading
-                ) {
-                    Text("Refresh Models")
-                }
-            }
-        }
-
-        Spacer(Modifier.height(24.dp))
-
-        if (isConfigured) {
-            Divider()
-            Spacer(Modifier.height(16.dp))
-            Text("Data Management", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { exportData() },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Export Data")
-                }
-                OutlinedButton(
-                    onClick = { importData() },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Import Data")
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { clearConversation() },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    )
-                ) {
-                    Text("Clear Conversation")
-                }
-                OutlinedButton(
-                    onClick = { clearMemories() },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    )
-                ) {
-                    Text("Clear Memory")
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            // Overlay permission
-            if (!Settings.canDrawOverlays(context)) {
-                OutlinedButton(
-                    onClick = {
-                        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Grant Overlay Permission")
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
-
-        if (statusMessage.isNotBlank()) {
-            Text(statusMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-        }
-
-        Spacer(Modifier.height(24.dp))
-
-        Text("NEXORA AI v5.0", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("Private AI assistant by Shlok Arora", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-
-    fun fetchModels() {
-        isLoading = true
-        statusMessage = "Fetching models…"
-        viewModel.fetchAvailableModels { result ->
-            isLoading = false
-            if (result.isSuccess) {
-                models = result.getOrNull() ?: emptyList()
-                if (selectedModel.isBlank() && models.isNotEmpty()) {
-                    selectedModel = models.first()
-                }
-                statusMessage = "Found ${models.size} models"
-            } else {
-                statusMessage = "Failed: ${result.exceptionOrNull()?.message ?: "Unknown error"}"
-            }
-        }
-    }
-
-    fun exportData() {
-        val json = viewModel.exportData()
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.primaryClip = ClipData.newPlainText("NEXORA Export", json)
-        Toast.makeText(context, "Exported to clipboard", Toast.LENGTH_SHORT).show()
-        statusMessage = "Data exported to clipboard"
-    }
-
-    fun importData() {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.primaryClip?.getItemAt(0)?.text?.let { text ->
-            if (viewModel.importData(text.toString())) {
-                Toast.makeText(context, "Imported successfully", Toast.LENGTH_SHORT).show()
-                statusMessage = "Imported successfully"
-                finish()
-            } else {
-                Toast.makeText(context, "Invalid import data", Toast.LENGTH_SHORT).show()
-                statusMessage = "Invalid import data"
-            }
-        } ?: run {
-            Toast.makeText(context, "Clipboard empty", Toast.LENGTH_SHORT).show()
-            statusMessage = "Clipboard empty"
-        }
-    }
-
-    fun clearConversation() {
-        viewModel.clearConversation()
-        Toast.makeText(context, "Conversation cleared", Toast.LENGTH_SHORT).show()
-        statusMessage = "Conversation cleared"
-    }
-
-    fun clearMemories() {
-        viewModel.clearMemories()
-        Toast.makeText(context, "Memory cleared", Toast.LENGTH_SHORT).show()
-        statusMessage = "Memory cleared"
-    }
-}
-
-@Composable
-fun DropdownMenuExample(
-    models: List<String>,
-    selectedModel: String,
-    onModelSelected: (String) -> Unit
-) {
-    var expanded by remember { mutableStateOf(false) }
-    val selected = if (selectedModel.isNotBlank() && selectedModel in models) selectedModel else models.firstOrNull() ?: ""
-
-    MenuAnchor(
-        onClick = { expanded = !expanded }
-    ) {
-        Text(
-            text = if (selected.isNotBlank()) selected else "Select model",
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-                .height(48.dp)
-                .wrapContentWidth(Alignment.Start)
-        )
-    }
-
-    DropdownMenu(
-        expanded = expanded,
-        onDismissRequest = { expanded = false }
-    ) {
-        models.forEach { model ->
-            DropdownMenuItem(
-                text = { Text(model) },
-                onClick = {
-                    onModelSelected(model)
-                    expanded = false
-                }
-            )
-        }
     }
 }

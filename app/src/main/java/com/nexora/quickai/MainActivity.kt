@@ -1,5 +1,6 @@
 package com.nexora.quickai
 
+import com.nexora.quickai.service.NexoraOverlayService
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable

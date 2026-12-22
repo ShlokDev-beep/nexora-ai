@@ -2,9 +2,12 @@ package com.nexora.quickai.db
 
 import android.content.Context
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.tasks.await
+import androidx.room.withTransaction
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class NexoraRepository(private val context: Context) {
     private val db = NexoraDatabase.getInstance(context)
     private val chatDao = db.chatDao()
@@ -12,81 +15,92 @@ class NexoraRepository(private val context: Context) {
     private val memoryDao = db.memoryDao()
 
     // Chat operations
-    suspend fun getOrCreatePhoneChat(model: String): Chat {
-        val existing = chatDao.getPhoneChat().await()
-        return existing ?: Chat.createPhoneChat(model).also { chatDao.insert(it).await() }
+    suspend fun getOrCreatePhoneChat(model: String): Chat = db.withTransaction {
+        chatDao.getPhoneChat() ?: Chat.createPhoneChat(model).also { chatDao.insert(it) }
     }
 
     suspend fun updateChatModel(model: String) {
-        val chat = chatDao.getPhoneChat().await() ?: return
-        chatDao.updateModel(chat.id, model, System.currentTimeMillis()).await()
+        val chat = chatDao.getPhoneChat() ?: return
+        chatDao.updateModel(chat.id, model, System.currentTimeMillis())
     }
 
     suspend fun updateParentMessageId(parentId: String) {
-        val chat = chatDao.getPhoneChat().await() ?: return
-        chatDao.updateParentMessageId(chat.id, parentId, System.currentTimeMillis()).await()
+        val chat = chatDao.getPhoneChat() ?: return
+        chatDao.updateParentMessageId(chat.id, parentId, System.currentTimeMillis())
     }
 
-    val phoneChat: Flow<Chat?> = chatDao.getPhoneChat().map { it }
+    val phoneChat: Flow<Chat?> = chatDao.observePhoneChat()
 
     // Message operations
-    suspend fun insertMessage(message: Message) = messageDao.insert(message).await()
+    suspend fun insertMessage(message: Message) = messageDao.insert(message)
 
-    suspend fun insertMessages(messages: List<Message>) = messageDao.insertAll(messages).await()
+    suspend fun insertMessages(messages: List<Message>) = messageDao.insertAll(messages)
 
-    suspend fun updateMessage(message: Message) = messageDao.update(message).await()
+    suspend fun updateMessage(message: Message) = messageDao.update(message)
 
-    val messagesForPhoneChat: Flow<List<Message>> = chatDao.getPhoneChat()
-        .filterNotNull()
-        .flatMapLatest { chat -> messageDao.getMessagesForChat(chat.id) }
+    val messagesForPhoneChat: Flow<List<Message>> = phoneChat.flatMapLatest { chat ->
+        if (chat == null) flowOf(emptyList()) else messageDao.getMessagesForChat(chat.id)
+    }
 
     suspend fun getMessagesForPhoneChatOnce(): List<Message> {
-        val chat = chatDao.getPhoneChat().await() ?: return emptyList()
+        val chat = chatDao.getPhoneChat() ?: return emptyList()
         return messageDao.getMessagesForChatOnce(chat.id)
     }
 
     suspend fun getStreamingAssistantMessage(): Message? {
-        val chat = chatDao.getPhoneChat().await() ?: return null
-        return messageDao.getStreamingAssistantMessage(chat.id).await()
+        val chat = chatDao.getPhoneChat() ?: return null
+        return messageDao.getStreamingAssistantMessage(chat.id)
     }
 
     suspend fun clearPhoneChatMessages() {
-        val chat = chatDao.getPhoneChat().await() ?: return
-        messageDao.deleteMessagesForChat(chat.id).await()
-        chatDao.updateParentMessageId(chat.id, "", System.currentTimeMillis()).await()
+        val chat = chatDao.getPhoneChat() ?: return
+        messageDao.deleteMessagesForChat(chat.id)
+        chatDao.updateParentMessageId(chat.id, "", System.currentTimeMillis())
     }
 
     suspend fun getRecentMessages(limit: Int): List<Message> {
-        val chat = chatDao.getPhoneChat().await() ?: return emptyList()
-        return messageDao.getRecentMessages(chat.id, limit).await()
+        val chat = chatDao.getPhoneChat() ?: return emptyList()
+        return messageDao.getRecentMessages(chat.id, limit)
+    }
+
+    suspend fun deleteMessage(id: String) = messageDao.deleteMessage(id)
+
+    // Validate import before calling; replace data atomically.
+    suspend fun replaceData(model: String, messages: List<Message>, memories: List<Memory>) = db.withTransaction {
+        val chat = getOrCreatePhoneChat(model)
+        messageDao.deleteMessagesForChat(chat.id)
+        memoryDao.clearAllMemories()
+        messageDao.insertAll(messages.map { it.copy(chatId = chat.id, isStreaming = false) })
+        memoryDao.insertAll(memories)
+        chatDao.updateParentMessageId(chat.id, messages.lastOrNull()?.id.orEmpty(), System.currentTimeMillis())
     }
 
     // Memory operations
-    suspend fun insertMemory(memory: Memory) = memoryDao.insert(memory).await()
+    suspend fun insertMemory(memory: Memory) = memoryDao.insert(memory)
 
-    suspend fun insertMemories(memories: List<Memory>) = memoryDao.insertAll(memories).await()
+    suspend fun insertMemories(memories: List<Memory>) = memoryDao.insertAll(memories)
 
-    suspend fun updateMemory(memory: Memory) = memoryDao.update(memory).await()
+    suspend fun updateMemory(memory: Memory) = memoryDao.update(memory)
 
     val allMemories: Flow<List<Memory>> = memoryDao.getAllMemories()
 
-    suspend fun getAllMemoriesOnce(): List<Memory> = memoryDao.getAllMemoriesOnce().await()
+    suspend fun getAllMemoriesOnce(): List<Memory> = memoryDao.getAllMemoriesOnce()
 
     suspend fun searchMemories(query: String, limit: Int = 10): List<Memory> {
-        return memoryDao.searchMemories("%$query%", limit).await()
+        return memoryDao.searchMemories("%$query%", limit)
     }
 
     suspend fun getMemoriesByCategory(category: String): List<Memory> {
-        return memoryDao.getMemoriesByCategory(category).await()
+        return memoryDao.getMemoriesByCategory(category)
     }
 
-    suspend fun deleteMemory(id: String) = memoryDao.deleteMemory(id).await()
+    suspend fun deleteMemory(id: String) = memoryDao.deleteMemory(id)
 
-    suspend fun clearAllMemories() = memoryDao.clearAllMemories().await()
+    suspend fun clearAllMemories() = memoryDao.clearAllMemories()
 
     suspend fun recordMemoryAccess(id: String) {
-        memoryDao.recordAccess(id, System.currentTimeMillis()).await()
+        memoryDao.recordAccess(id, System.currentTimeMillis())
     }
 
-    suspend fun getMemoryCount(): Int = memoryDao.getMemoryCount().await()
+    suspend fun getMemoryCount(): Int = memoryDao.getMemoryCount()
 }

@@ -1,6 +1,7 @@
 package com.nexora.quickai
 
 import android.app.Activity
+import com.nexora.quickai.service.NexoraOverlayService
 import android.content.Intent
 import android.os.Bundle
 import android.speech.RecognizerIntent

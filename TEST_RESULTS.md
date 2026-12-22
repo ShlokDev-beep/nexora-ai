@@ -2,13 +2,15 @@
 
 ## Build Verification
 
-**Environment**: Code On The Go, Android 17 (MistOS), POCO M7 5G
+**Target**: Android 17 (MistOS), POCO M7 5G. GitHub Actions builds the APK; COTG is used as an editor.
+
+**Repair verification:** Static checks passed for XML, TOML, YAML, Kotlin delimiter balance, removal of previously reported invalid API patterns, and preservation of the original CI workflow and pinned toolchain versions. No Android SDK or Gradle is available in the repair workspace. Build and runtime checks remain pending.
 **Gradle**: 9.6.1
 **AGP**: 9.3.1
 **Kotlin**: 2.3.21
 
 ### Compilation
-- [ ] Clean build (`./gradlew clean assembleDebug`)
+- [ ] Clean build (`gradle clean :app:assembleDebug`)
 - [ ] No KSP/Room annotation processor errors
 - [ ] No duplicate class conflicts (Markwon, OkHttp, Coroutines)
 - [ ] ProGuard/R8 release build succeeds
@@ -25,7 +27,7 @@
 | Dynamic height expansion | ⏳ Untested | Up to 72% screen |
 | Auto-scroll to latest | ⏳ Untested | |
 | Scroll up for history | ⏳ Untested | |
-| Collapse (X) → pill | ⏳ Untested | |
+| Close (X) / collapse (up-arrow) | ⏳ Untested | |
 | Voice input (system) | ⏳ Untested | |
 | Moto Shake activation | ⏳ Untested | Requires ROM support |
 | Settings screen opens | ⏳ Untested | Compose |
@@ -34,8 +36,8 @@
 | PhoneChat persists reboot | ⏳ Untested | Room |
 | Memory extraction runs | ⏳ Untested | Background |
 | Memory retrieval works | ⏳ Untested | Keyword + LLM |
-| Export to clipboard | ⏳ Untested | |
-| Import from clipboard | ⏳ Untested | |
+| Export to JSON file | ⏳ Untested | |
+| Import from JSON file | ⏳ Untested | |
 | Clear conversation | ⏳ Untested | |
 | Clear memories | ⏳ Untested | |
 
@@ -49,7 +51,7 @@
 
 ### Networking
 - **No retry/backoff**: Single attempt on stream failure
-- **No request cancellation**: In-flight stream continues if user sends new message
+- **Request cancellation**: Flow cancellation closes SSE; device verification pending
 - **Fixed timeouts**: 30s connect, 300s read
 - **Model capabilities unknown**: No auto-detection of tool calling, JSON mode, etc.
 

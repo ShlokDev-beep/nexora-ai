@@ -6,3 +6,4 @@ local.properties
 *.keystore
 .env
 secrets.properties
+release.properties

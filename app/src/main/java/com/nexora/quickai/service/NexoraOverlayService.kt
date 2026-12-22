@@ -11,10 +11,6 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
-import android.text.SpannableString
-import android.text.style.ForegroundColorSpan
-import android.util.Base64
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -26,8 +22,12 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewModelScope
-import com.nexora.quickai.MainActivity
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlin.math.roundToInt
 import com.nexora.quickai.NexoraVoiceInputActivity
 import com.nexora.quickai.R
 import com.nexora.quickai.ui.NexoraOverlayViewModel
@@ -36,17 +36,10 @@ import io.noties.markwon.ext.strikethrough.StrikethroughPlugin
 import io.noties.markwon.ext.tables.TablePlugin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.security.KeyStore
-import java.util.UUID
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
-import kotlin.concurrent.thread
-import kotlin.coroutines.CoroutineContext
-import kotlin.system.exitProcess
 
-class NexoraOverlayService : Service() {
+class NexoraOverlayService : Service(), ViewModelStoreOwner {
+    override val viewModelStore = ViewModelStore()
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val orange = Color.rgb(255, 109, 0)
     private val white = Color.rgb(245, 245, 245)
@@ -60,6 +53,7 @@ class NexoraOverlayService : Service() {
     private lateinit var lp: WindowManager.LayoutParams
     private lateinit var root: FrameLayout
     private lateinit var pillContainer: LinearLayout
+    private lateinit var dragHandle: TextView
     private lateinit var expandedContainer: LinearLayout
     private lateinit var input: EditText
     private lateinit var sendBtn: ImageButton
@@ -88,7 +82,7 @@ class NexoraOverlayService : Service() {
     private val handler = android.os.Handler(Looper.getMainLooper())
 
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
-    private fun sp(n: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, n, resources.displayMetrics)
+    private fun sp(n: Float) = n
 
     private fun bg(color: Int, radius: Int = 18) = GradientDrawable().apply {
         setColor(color)
@@ -111,21 +105,20 @@ class NexoraOverlayService : Service() {
         startForeground(101, notification)
 
         // ViewModel
-        viewModel = ViewModelProvider.AndroidViewModelFactory.getInstance(application).create(NexoraOverlayViewModel::class.java)
+        viewModel = ViewModelProvider(this, ViewModelProvider.AndroidViewModelFactory.getInstance(application))[NexoraOverlayViewModel::class.java]
 
         // WindowManager setup
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
 
         // LayoutParams for overlay
         val screenWidth = resources.displayMetrics.widthPixels
-        val pillWidth = (screenWidth * 0.85).coerceAtMost(dp(600)).coerceAtLeast(dp(280))
+        val pillWidth = (screenWidth * 0.85).roundToInt().coerceAtMost(dp(600)).coerceAtLeast(minOf(dp(280), screenWidth))
         
         lp = WindowManager.LayoutParams(
             pillWidth,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                 or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
@@ -151,9 +144,8 @@ class NexoraOverlayService : Service() {
         setupDragHandling()
 
         // Observe ViewModel state
-        observeViewModel()
-
         wm.addView(root, lp)
+        observeViewModel()
     }
 
     private fun buildPillUI() {
@@ -163,7 +155,7 @@ class NexoraOverlayService : Service() {
             setPadding(dp(16), dp(8), dp(16), dp(8))
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER
             )
@@ -172,12 +164,13 @@ class NexoraOverlayService : Service() {
 
         // Title
         val title = TextView(this).apply {
-            text = "NEXORA AI"
+            text = "NEXORA"
             setTextColor(orange)
-            textSize = sp(14f)
+            textSize = sp(11f)
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setPadding(0, 0, dp(12), 0)
         }
+        dragHandle = title
         pillContainer.addView(title, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
@@ -208,7 +201,7 @@ class NexoraOverlayService : Service() {
             contentDescription = "Voice input"
             setOnClickListener { launchVoiceInput() }
         }
-        pillContainer.addView(voiceBtn)
+        pillContainer.addView(voiceBtn, LinearLayout.LayoutParams(dp(36), dp(36)))
 
         // Send button
         sendBtn = ImageButton(this).apply {
@@ -219,7 +212,30 @@ class NexoraOverlayService : Service() {
             contentDescription = "Send"
             setOnClickListener { submitFromPill() }
         }
-        pillContainer.addView(sendBtn)
+        pillContainer.addView(sendBtn, LinearLayout.LayoutParams(dp(36), dp(36)))
+        val gear = ImageButton(this).apply {
+            setImageResource(android.R.drawable.ic_menu_preferences)
+            setColorFilter(white)
+            background = null
+            contentDescription = "Settings"
+            setOnClickListener { openSettings() }
+        }
+        pillContainer.addView(gear, LinearLayout.LayoutParams(dp(36), dp(36)))
+        val close = ImageButton(this).apply {
+            setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
+            setColorFilter(white)
+            background = null
+            contentDescription = "Close assistant"
+            setOnClickListener { stopSelf() }
+        }
+        pillContainer.addView(close, LinearLayout.LayoutParams(dp(36), dp(36)))
+        input.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) {
+                submitFromPill()
+                true
+            } else false
+        }
+        title.setOnClickListener { viewModel?.expand() }
     }
 
     private fun buildExpandedUI() {
@@ -260,6 +276,16 @@ class NexoraOverlayService : Service() {
         }
         header.addView(settingsBtn)
 
+        val minimize = ImageButton(this).apply {
+            setImageResource(android.R.drawable.arrow_up_float)
+            setColorFilter(white)
+            background = null
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            contentDescription = "Collapse to pill"
+            setOnClickListener { viewModel?.collapse() }
+        }
+        header.addView(minimize)
+
         // Close button
         closeBtn = ImageButton(this).apply {
             setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
@@ -267,7 +293,7 @@ class NexoraOverlayService : Service() {
             background = null
             setPadding(dp(8), dp(8), dp(8), dp(8))
             contentDescription = "Close"
-            setOnClickListener { collapseOverlay() }
+            setOnClickListener { stopSelf() }
         }
         header.addView(closeBtn)
 
@@ -358,7 +384,7 @@ class NexoraOverlayService : Service() {
     }
 
     private fun setupDragHandling() {
-        pillContainer.setOnTouchListener { _, event ->
+        dragHandle.setOnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     dragStartY = event.rawY
@@ -375,18 +401,20 @@ class NexoraOverlayService : Service() {
                     wm.updateViewLayout(root, lp)
                     true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP -> {
+                    if (kotlin.math.abs(event.rawX - dragStartX) < dp(6) && kotlin.math.abs(event.rawY - dragStartY) < dp(6)) view.performClick()
                     true
                 }
+                MotionEvent.ACTION_CANCEL -> true
+                else -> false
             }
         }
     }
 
     private fun observeViewModel() {
-        viewModel?.state?.observeForever { state ->
-            handler.post {
-                if (!alive) return@post
-                renderState(state)
+        serviceScope.launch {
+            viewModel?.state?.collect { state ->
+                if (alive) renderState(state)
             }
         }
     }
@@ -394,12 +422,13 @@ class NexoraOverlayService : Service() {
     private fun renderState(state: com.nexora.quickai.ui.OverlayState) {
         when (state) {
             is com.nexora.quickai.ui.OverlayState.Collapsed -> {
+                input.hint = "Ask NEXORA AI…"
                 if (isExpanded) collapseOverlay()
                 pillContainer.visibility = View.VISIBLE
                 expandedContainer.visibility = View.GONE
                 // Update LP to pill width
                 val screenWidth = resources.displayMetrics.widthPixels
-                val pillWidth = (screenWidth * 0.85).coerceAtMost(dp(600)).coerceAtLeast(dp(280))
+                val pillWidth = (screenWidth * 0.85).roundToInt().coerceAtMost(dp(600)).coerceAtLeast(minOf(dp(280), screenWidth))
                 lp.width = pillWidth
                 wm.updateViewLayout(root, lp)
             }
@@ -408,6 +437,7 @@ class NexoraOverlayService : Service() {
                 renderMessages(state.messages, state.streamingContent, state.isStreaming, state.status)
             }
             is com.nexora.quickai.ui.OverlayState.Configuring -> {
+                input.hint = "Open Settings to connect"
                 showStatus(state.message ?: "Configure NEXORA AI")
             }
             is com.nexora.quickai.ui.OverlayState.Error -> {
@@ -423,7 +453,7 @@ class NexoraOverlayService : Service() {
 
         // Expand to full width
         val screenWidth = resources.displayMetrics.widthPixels
-        val expandedWidth = (screenWidth * 0.9).coerceAtMost(dp(700)).coerceAtLeast(dp(300))
+        val expandedWidth = (screenWidth * 0.9).roundToInt().coerceAtMost(dp(700)).coerceAtLeast(minOf(dp(300), screenWidth))
         lp.width = expandedWidth
         wm.updateViewLayout(root, lp)
 
@@ -438,17 +468,16 @@ class NexoraOverlayService : Service() {
 
         // Collapse to pill width
         val screenWidth = resources.displayMetrics.widthPixels
-        val pillWidth = (screenWidth * 0.85).coerceAtMost(dp(600)).coerceAtLeast(dp(280))
+        val pillWidth = (screenWidth * 0.85).roundToInt().coerceAtMost(dp(600)).coerceAtLeast(minOf(dp(280), screenWidth))
         lp.width = pillWidth
         wm.updateViewLayout(root, lp)
 
-        viewModel?.collapse()
     }
 
     private fun animateExpansion() {
         // Calculate target height based on content
         val maxHeight = (resources.displayMetrics.heightPixels * 0.72).toInt()
-        val targetHeight = messagesContainer.height + dp(200).coerceAtMost(maxHeight)
+        val targetHeight = (messagesContainer.height + dp(300)).coerceAtMost(maxHeight)
         
         expandedContainer.layoutParams = FrameLayout.LayoutParams(
             lp.width,
@@ -465,8 +494,7 @@ class NexoraOverlayService : Service() {
     ) {
         messagesContainer.removeAllViews()
 
-        val showAll = messages.size <= 2 // Show all if few messages
-        val startIndex = if (showAll) 0 else maxOf(0, messages.size - 2)
+        val startIndex = 0
 
         for (i in startIndex until messages.size) {
             val msg = messages[i]
@@ -506,7 +534,7 @@ class NexoraOverlayService : Service() {
             setTextColor(if (isUser) gray else white)
             textSize = sp(14f)
             setPadding(dp(14), dp(10), dp(14), dp(10))
-            isTextSelectable = true
+            setTextIsSelectable(true)
             setMaxLines(if (isStreaming) Int.MAX_VALUE else 100)
         }
 
@@ -548,6 +576,8 @@ class NexoraOverlayService : Service() {
     private fun submitFromPill() {
         val text = input.text.toString().trim()
         if (text.isNotBlank()) {
+            if (viewModel?.isConfigured?.value != true) { openSettings(); return }
+            if ((viewModel?.state?.value as? com.nexora.quickai.ui.OverlayState.Expanded)?.isStreaming == true) return
             input.text.clear()
             viewModel?.sendMessage(text)
         }
@@ -556,6 +586,8 @@ class NexoraOverlayService : Service() {
     private fun submitFromExpanded(expandedInput: EditText) {
         val text = expandedInput.text.toString().trim()
         if (text.isNotBlank()) {
+            if (viewModel?.isConfigured?.value != true) { openSettings(); return }
+            if ((viewModel?.state?.value as? com.nexora.quickai.ui.OverlayState.Expanded)?.isStreaming == true) return
             expandedInput.text.clear()
             viewModel?.sendMessage(text)
         }
@@ -572,6 +604,7 @@ class NexoraOverlayService : Service() {
     private fun openSettings() {
         try {
             startActivity(Intent(this, com.nexora.quickai.SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            stopSelf()
         } catch (e: Exception) {
             showStatus("Settings unavailable")
         }
@@ -580,6 +613,7 @@ class NexoraOverlayService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         intent?.getStringExtra("voice_text")?.let { text ->
             handler.post {
+                if (viewModel?.isConfigured?.value != true) { openSettings(); return@post }
                 if (isExpanded) {
                     // Find expanded input and set text
                     // For now, just send directly
@@ -596,6 +630,8 @@ class NexoraOverlayService : Service() {
 
     override fun onDestroy() {
         alive = false
+        serviceScope.cancel()
+        viewModelStore.clear()
         handler.removeCallbacksAndMessages(null)
         if (::root.isInitialized) {
             try {

@@ -1,10 +1,13 @@
 package com.nexora.quickai.api
 
-import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.nexora.quickai.db.Message
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -15,8 +18,7 @@ import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManagerFactory
+
 
 data class NimMessage(
     val role: String,
@@ -49,7 +51,7 @@ data class NimChatResponse(
     val `object`: String,
     val created: Long,
     val model: String,
-    val choices: List<NimChoice>,
+    val choices: List<NimChoice>?,
     val usage: NimUsage?
 )
 
@@ -76,6 +78,8 @@ class NimApiClient(
 ) {
     private val gson = GsonBuilder().create()
     private val client = OkHttpClient.Builder()
+        .followRedirects(false)
+        .followSslRedirects(false)
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(300, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
@@ -94,92 +98,77 @@ class NimApiClient(
         try {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    val errorBody = response.body?.string() ?: "Unknown error"
-                    return@withContext Result.failure(Exception("HTTP ${response.code}: $errorBody"))
+                    return@withContext Result.failure(Exception("NVIDIA HTTP ${response.code}"))
                 }
                 val json = response.body?.string() ?: "{}"
                 val modelsResponse = gson.fromJson(json, NimModelsResponse::class.java)
                 val modelIds = modelsResponse.data.map { it.id }
                 Result.success(modelIds)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
-    suspend fun sendChatStream(
-        model: String,
-        messages: List<NimMessage>,
-        onChunk: (String) -> Unit,
-        onComplete: (Result<String>) -> Unit
-    ) {
-        val requestBody = NimChatRequest(
-            model = model,
-            messages = messages
-        )
-        val json = gson.toJson(requestBody)
-
+    fun streamChat(model: String, messages: List<NimMessage>): Flow<String> = callbackFlow<String> {
         val request = Request.Builder()
             .url("$baseUrl/chat/completions")
             .addHeader("Authorization", "Bearer $apiKey")
             .addHeader("Accept", "text/event-stream")
-            .addHeader("Content-Type", jsonMediaType.toString())
-            .post(json.toRequestBody(jsonMediaType))
+            .post(gson.toJson(NimChatRequest(model, messages)).toRequestBody(jsonMediaType))
             .build()
 
-        val eventSourceListener = object : EventSourceListener() {
-            private val buffer = StringBuilder()
+        val listener = object : EventSourceListener() {
+            private val output = StringBuilder()
+            private var finished = false
 
-            override fun onOpen(eventSource: EventSource, response: Response) {
-                if (!response.isSuccessful) {
-                    val errorBody = response.body?.string() ?: "Unknown error"
-                    onComplete(Result.failure(Exception("HTTP ${response.code}: $errorBody")))
-                    eventSource.cancel()
-                }
+            private fun complete() {
+                if (finished) return
+                finished = true
+                if (output.isEmpty()) close(IllegalStateException("The model returned no text"))
+                else close()
             }
 
-            override fun onEvent(
-                eventSource: EventSource,
-                id: String?,
-                type: String?,
-                data: String
-            ) {
-                if (data == "[DONE]") {
-                    onComplete(Result.success(buffer.toString()))
+            override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
+                if (finished) return
+                if (data.trim() == "[DONE]") {
+                    complete()
                     return
                 }
-
                 try {
-                    val response = gson.fromJson(data, NimChatResponse::class.java)
-                    val choice = response.choices.firstOrNull()
+                    val json = com.google.gson.JsonParser.parseString(data).asJsonObject
+                    if (json.has("error")) throw IllegalStateException("NVIDIA returned a streaming error")
+                    val response = gson.fromJson(json, NimChatResponse::class.java)
+                    val choice = response.choices?.firstOrNull()
                     val delta = choice?.delta?.content ?: choice?.message?.content
-                    if (delta != null && delta.isNotEmpty()) {
-                        buffer.append(delta)
-                        onChunk(buffer.toString())
+                    if (!delta.isNullOrEmpty()) {
+                        output.append(delta)
+                        trySend(output.toString())
                     }
-                    if (choice?.finish_reason != null) {
-                        onComplete(Result.success(buffer.toString()))
-                        eventSource.cancel()
-                    }
+                    if (choice?.finish_reason != null) complete()
                 } catch (e: Exception) {
-                    // Ignore parsing errors for partial chunks
+                    finished = true
+                    close(e)
                 }
             }
 
             override fun onClosed(eventSource: EventSource) {
-                if (buffer.isNotEmpty()) {
-                    onComplete(Result.success(buffer.toString()))
-                }
+                complete()
             }
 
             override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
-                val errorMsg = response?.body?.string() ?: t?.message ?: "Stream failed"
-                onComplete(Result.failure(Exception(errorMsg)))
+                if (finished) return
+                finished = true
+                val message = response?.let { "NVIDIA HTTP ${it.code}" }
+                    ?: t?.message ?: "Stream failed"
+                close(java.io.IOException(message, t))
             }
         }
-
-        EventSources.createFactory(client).newEventSource(request, eventSourceListener)
-    }
+        val source = EventSources.createFactory(client).newEventSource(request, listener)
+        awaitClose { source.cancel() }
+    }.buffer(Channel.CONFLATED)
 
     suspend fun sendChatNonStream(
         model: String,
@@ -204,11 +193,13 @@ class NimApiClient(
             client.newCall(request).execute().use { response ->
                 val body = response.body?.string() ?: "{}"
                 if (!response.isSuccessful) {
-                    return@withContext Result.failure(Exception("HTTP ${response.code}: $body"))
+                    return@withContext Result.failure(Exception("NVIDIA HTTP ${response.code}"))
                 }
                 val nimResponse = gson.fromJson(body, NimChatResponse::class.java)
                 Result.success(nimResponse)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -219,6 +210,7 @@ class NimApiClient(
     }
 
     fun shutdown() {
+        client.dispatcher.cancelAll()
         client.connectionPool.evictAll()
     }
 

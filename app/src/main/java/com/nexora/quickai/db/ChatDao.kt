@@ -21,6 +21,9 @@ interface ChatDao {
     @Query("SELECT * FROM chats WHERE id = 'phone_chat'")
     suspend fun getPhoneChat(): Chat?
 
+    @Query("SELECT * FROM chats WHERE id = 'phone_chat'")
+    fun observePhoneChat(): Flow<Chat?>
+
     @Query("SELECT * FROM chats ORDER BY updatedAt DESC")
     fun getAllChats(): Flow<List<Chat>>
 

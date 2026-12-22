@@ -149,10 +149,10 @@ dependencies {
     debugImplementation(libs.androidx.ui.tooling)
     implementation(libs.androidx.material3)
 
-    // Room (built-in KAPT - no plugin needed, just use kapt configuration)
+    // Room (KSP2)
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
-    ksp("androidx.room:room-compiler:2.8.5")
+    ksp(libs.room.compiler)
 
     // OkHttp
     implementation(libs.okhttp)
