@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <voice-interaction-service
     xmlns:android="http://schemas.android.com/apk/res/android"
-    android:sessionService="com.nexora.quickai.NexoraVoiceInteractionSessionService"
-    android:recognitionService="com.nexora.quickai.NexoraRecognitionService"
+    android:sessionService="com.nexora.quickai.service.NexoraVoiceInteractionSessionService"
+android:recognitionService="com.nexora.quickai.service.NexoraRecognitionService"
     android:supportsAssist="true"
     android:supportsLaunchVoiceAssistFromKeyguard="false" />
