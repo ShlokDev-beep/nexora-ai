@@ -1,6 +1,10 @@
 package com.nexora.quickai
 
 import android.os.Bundle
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.nexora.quickai.api.OllamaApiClient
 import com.nexora.quickai.config.NexoraConfig
 import com.nexora.quickai.ui.NexoraOverlayViewModel
 import kotlinx.coroutines.CancellationException
@@ -48,6 +53,12 @@ fun SettingsScreen(viewModel: NexoraOverlayViewModel, onClose: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf<String?>(null) }
+
+    val termuxPermission = OllamaApiClient.TERMUX_PERMISSION
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        status = if (granted) "Startup permission granted. Tap Fetch models to test Ollama."
+            else "Permission not granted. Use App permissions to allow Run commands in Termux environment."
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch {
@@ -100,8 +111,18 @@ fun SettingsScreen(viewModel: NexoraOverlayViewModel, onClose: () -> Unit) {
         Card {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("On-device Ollama", style = MaterialTheme.typography.titleMedium)
-                Text("Start Ollama in Termux at 127.0.0.1:11434 and download qwen3:0.6b. No NVIDIA key or laptop is required.", style = MaterialTheme.typography.bodySmall)
-                Text("For offline inference, start Ollama with OLLAMA_NO_CLOUD=1.", style = MaterialTheme.typography.bodySmall)
+                Text("NEXORA starts Ollama automatically when you fetch models or send a message. Already-running Ollama is reused.", style = MaterialTheme.typography.bodySmall)
+                Text("One-time setup: install Ollama in Termux, set allow-external-apps=true in ~/.termux/termux.properties, then grant the command permission below. Only grant this command permission to apps you trust.", style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(enabled = !busy, onClick = {
+                    if (context.checkSelfPermission(termuxPermission) == PackageManager.PERMISSION_GRANTED) {
+                        status = "Startup permission already granted. Tap Fetch models to test."
+                    } else {
+                        permissionLauncher.launch(termuxPermission)
+                    }
+                }) { Text("Allow automatic Ollama startup") }
+                TextButton(onClick = {
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName)))
+                }) { Text("App permissions") }
             }
         }
         OutlinedTextField(
