@@ -123,8 +123,14 @@ fun SettingsScreen(viewModel: NexoraOverlayViewModel, onClose: () -> Unit) {
                             expanded = models.isNotEmpty()
                             status = "Found ${models.size} models"
                         } catch (e: CancellationException) { throw e }
-                        catch (e: Exception) { status = "Could not fetch models: ${e.message}" }
-                        finally { busy = false }
+catch (e: Exception) {
+    status = "Model fetch failed: ${e.javaClass.name}"
+    android.util.Log.e(
+        "NEXORA_NIM",
+        e.javaClass.name + " | " +
+            e.stackTrace.take(10).joinToString(" | ")
+    )
+}                        finally { busy = false }
                     }
                 }
             ) { Text("Fetch models") }
