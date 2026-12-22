@@ -27,14 +27,33 @@ jobs:
           log-accepted-android-sdk-licenses: false
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
-      - name: Grant Gradle permissions
-        run: chmod +x gradlew
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.6.1'
 
-      - name: Build APK
-        run: ./gradlew assembleDebug --stacktrace
+      - name: Locate and build project
+        shell: bash
+        run: |
+          PROJECT=$(find . -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)
+
+          if [ -z "$PROJECT" ]; then
+            echo "Gradle project not found"
+            exit 1
+          fi
+
+          cd "$(dirname "$PROJECT")"
+
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+            ./gradlew assembleDebug --stacktrace
+          else
+            gradle assembleDebug --stacktrace
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Nexora-AI
           path: '**/build/outputs/apk/debug/*.apk'
+          if-no-files-found: error
