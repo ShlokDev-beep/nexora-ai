@@ -46,7 +46,7 @@ data class NimDelta(
 
 data class NimChatResponse(
     val id: String,
-    val object: String,
+    val `object`: String,
     val created: Long,
     val model: String,
     val choices: List<NimChoice>,
@@ -61,12 +61,12 @@ data class NimUsage(
 
 data class NimModel(
     val id: String,
-    val object: String,
+    val `object`: String,
     val owned_by: String
 )
 
 data class NimModelsResponse(
-    val object: String,
+    val `object`: String,
     val data: List<NimModel>
 )
 
@@ -83,7 +83,7 @@ class NimApiClient(
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
-    suspend fun fetchModels(): Result<List<String>> = withContext(okhttp3.Dispatcher().executorService.asCoroutineDispatcher()) {
+    suspend fun fetchModels(): Result<List<String>> = withContext(kotlinx.coroutines.Dispatchers.IO) {
         val request = Request.Builder()
             .url("$baseUrl/models")
             .addHeader("Authorization", "Bearer $apiKey")
@@ -123,7 +123,7 @@ class NimApiClient(
             .url("$baseUrl/chat/completions")
             .addHeader("Authorization", "Bearer $apiKey")
             .addHeader("Accept", "text/event-stream")
-            .addHeader("Content-Type", jsonMediaType)
+            .addHeader("Content-Type", jsonMediaType.toString())
             .post(json.toRequestBody(jsonMediaType))
             .build()
 
@@ -172,8 +172,8 @@ class NimApiClient(
                 }
             }
 
-            override fun onFailure(eventSource: EventSource?, t: Throwable, response: Response?) {
-                val errorMsg = response?.body?.string() ?: t.message ?: "Stream failed"
+            override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
+                val errorMsg = response?.body?.string() ?: t?.message ?: "Stream failed"
                 onComplete(Result.failure(Exception(errorMsg)))
             }
         }
@@ -184,7 +184,7 @@ class NimApiClient(
     suspend fun sendChatNonStream(
         model: String,
         messages: List<NimMessage>
-    ): Result<NimChatResponse> = withContext(okhttp3.Dispatcher().executorService.asCoroutineDispatcher()) {
+    ): Result<NimChatResponse> = withContext(kotlinx.coroutines.Dispatchers.IO) {
         val requestBody = NimChatRequest(
             model = model,
             messages = messages,
@@ -196,7 +196,7 @@ class NimApiClient(
             .url("$baseUrl/chat/completions")
             .addHeader("Authorization", "Bearer $apiKey")
             .addHeader("Accept", "application/json")
-            .addHeader("Content-Type", jsonMediaType)
+            .addHeader("Content-Type", jsonMediaType.toString())
             .post(json.toRequestBody(jsonMediaType))
             .build()
 
@@ -215,16 +215,16 @@ class NimApiClient(
     }
 
     fun cancelAll() {
-        client.dispatcher().cancelAll()
+        client.dispatcher.cancelAll()
     }
 
     fun shutdown() {
-        client.connectionPool().evictAll()
+        client.connectionPool.evictAll()
     }
 
     companion object {
         fun messagesFromDb(messages: List<Message>): List<NimMessage> {
-            return messages.map { Message.toNimMessage(it) }
+            return messages.map { it.toNimMessage() }
         }
     }
 }
