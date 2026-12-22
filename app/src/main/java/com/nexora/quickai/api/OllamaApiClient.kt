@@ -1,6 +1,13 @@
 package com.nexora.quickai.api
 
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
@@ -25,9 +32,16 @@ import java.util.concurrent.TimeUnit
 data class OllamaMessage(val role: String, val content: String)
 
 /** Native Ollama API, restricted to the phone's loopback interface. */
-class OllamaApiClient {
+class OllamaApiClient(context: Context) {
+    private val appContext = context.applicationContext
     companion object {
+        const val TERMUX_PERMISSION = "com.termux.permission.RUN_COMMAND"
         private const val BASE_URL = "http://127.0.0.1:11434"
+        private const val TERMUX_PACKAGE = "com.termux"
+        private const val TERMUX_PREFIX = "/data/data/com.termux/files/usr"
+        private val startupLock = Mutex()
+        // Shared across overlay and settings view models. Prevent duplicate launches.
+        private var lastLaunchAt: Long? = null
         private val JSON = "application/json; charset=utf-8".toMediaType()
         private val client = OkHttpClient.Builder()
             .proxy(Proxy.NO_PROXY)
@@ -41,17 +55,74 @@ class OllamaApiClient {
         private val modelClient = client.newBuilder()
             .callTimeout(12, TimeUnit.SECONDS)
             .build()
+        private val healthClient = client.newBuilder()
+            .connectTimeout(1, TimeUnit.SECONDS)
+            .readTimeout(1, TimeUnit.SECONDS)
+            .callTimeout(2, TimeUnit.SECONDS)
+            .build()
         private fun isLocalName(name: String): Boolean =
             name.isNotBlank() && !name.lowercase().contains("cloud")
 
         private fun transportError(e: Exception): IOException {
             val detail = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
-            return IOException("Local Ollama: " + detail + ". Check that Ollama is running on the phone.", e)
+            return IOException("Local Ollama: " + detail, e)
         }
+    }
+
+    // Only a fixed, local, no-cloud Ollama server launch is sent to Termux.
+    // Never pass prompts, model names, or arbitrary arguments to Termux.
+    private suspend fun ensureServerRunning() = startupLock.withLock {
+        if (isServerReady()) return@withLock
+        if (appContext.checkSelfPermission(TERMUX_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+            throw IOException("Enable automatic Ollama startup in NEXORA Settings and grant the Termux command permission.")
+        }
+        val now = SystemClock.elapsedRealtime()
+        val lastLaunch = lastLaunchAt
+        if (lastLaunch == null || now - lastLaunch >= 20_000L) {
+            val intent = Intent("com.termux.RUN_COMMAND").apply {
+                setClassName(TERMUX_PACKAGE, "com.termux.app.RunCommandService")
+                putExtra("com.termux.RUN_COMMAND_PATH", "$TERMUX_PREFIX/bin/env")
+                putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf(
+                    "OLLAMA_HOST=127.0.0.1:11434",
+                    "OLLAMA_NO_CLOUD=1",
+                    "$TERMUX_PREFIX/bin/ollama",
+                    "serve"
+                ))
+                putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
+                putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
+            }
+            try {
+                if (appContext.startService(intent) == null) {
+                    throw IOException("Termux service not found. Install and open Termux once.")
+                }
+                lastLaunchAt = now
+            } catch (e: SecurityException) {
+                throw IOException("Termux denied startup. Grant the command permission in Android Settings.", e)
+            } catch (e: IllegalStateException) {
+                throw IOException("Android blocked the background launch. Open NEXORA Settings and tap Fetch models.", e)
+            }
+        }
+        val deadline = SystemClock.elapsedRealtime() + 15_000L
+        while (SystemClock.elapsedRealtime() < deadline) {
+            delay(500)
+            if (isServerReady()) return@withLock
+        }
+        throw IOException("Ollama did not start. Check that Termux has allow-external-apps=true and Ollama is installed at its standard path.")
+    }
+
+    private fun isServerReady(): Boolean = try {
+        val request = Request.Builder().url(BASE_URL + "/api/version").get().build()
+        healthClient.newCall(request).execute().use { response ->
+            response.isSuccessful && !JSONObject(response.body?.string().orEmpty())
+                .optString("version").isBlank()
+        }
+    } catch (_: Exception) {
+        false
     }
 
     suspend fun fetchModels(): Result<List<String>> = withContext(Dispatchers.IO) {
         try {
+            ensureServerRunning()
             val request = Request.Builder().url(BASE_URL + "/api/tags").get().build()
             modelClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw IOException("HTTP " + response.code)
