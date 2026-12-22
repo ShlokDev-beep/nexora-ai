@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NEXORA AI</string>
+    <string name="nexora_accessibility_description">Optional read-only screen text access. NEXORA reads visible text only when you explicitly request screen context. It does not click, type, or perform actions.</string>
+    <string name="settings_title">NEXORA AI Settings</string>
+    <string name="api_key_hint">NVIDIA NIM API Key</string>
+    <string name="model_selection">Model</string>
+    <string name="memory_management">Memory Management</string>
+    <string name="export_data">Export Data</string>
+    <string name="import_data">Import Data</string>
+    <string name="clear_conversation">Clear Conversation</string>
+    <string name="clear_memory">Clear Memory</string>
+    <string name="about">About</string>
+    <string name="version">Version 5.0</string>
+    <string name="nvidia_nim_notice">This app sends your conversation and relevant memories to NVIDIA NIM for processing. Your API key is stored locally using Android Keystore encryption.</string>
+</resources>
