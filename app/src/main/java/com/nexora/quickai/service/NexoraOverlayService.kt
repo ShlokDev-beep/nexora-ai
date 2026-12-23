@@ -226,7 +226,7 @@ class NexoraOverlayService : Service(), ViewModelStoreOwner {
             setColorFilter(white)
             background = null
             contentDescription = "Close assistant"
-            setOnClickListener { stopSelf() }
+            setOnClickListener { dismissOverlay() }
         }
         pillContainer.addView(close, LinearLayout.LayoutParams(dp(36), dp(36)))
         input.setOnEditorActionListener { _, actionId, _ ->
@@ -293,7 +293,7 @@ class NexoraOverlayService : Service(), ViewModelStoreOwner {
             background = null
             setPadding(dp(8), dp(8), dp(8), dp(8))
             contentDescription = "Close"
-            setOnClickListener { stopSelf() }
+            setOnClickListener { dismissOverlay() }
         }
         header.addView(closeBtn)
 
@@ -590,6 +590,14 @@ class NexoraOverlayService : Service(), ViewModelStoreOwner {
             if ((viewModel?.state?.value as? com.nexora.quickai.ui.OverlayState.Expanded)?.isStreaming == true) return
             expandedInput.text.clear()
             viewModel?.sendMessage(text)
+        }
+    }
+
+    private fun dismissOverlay() {
+        try {
+            NexoraVoiceInteractionSession.finishActive()
+        } finally {
+            stopSelf()
         }
     }
 
