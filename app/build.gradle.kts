@@ -51,8 +51,8 @@ android {
         applicationId = "com.nexora.quickai"
         minSdk = 28
         targetSdk = 36
-        versionCode = 5
-        versionName = "5.0"
+        versionCode = 6
+        versionName = "6.0-local"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -130,8 +130,6 @@ tasks.withType<JavaCompile> {
 
 
 dependencies {
-    implementation("com.squareup.okhttp3:okhttp-sse:4.12.0")
-    implementation("com.google.code.gson:gson:2.11.0")
     implementation("io.noties.markwon:core:4.6.2")
     implementation("io.noties.markwon:ext-strikethrough:4.6.2")
     implementation("io.noties.markwon:ext-tables:4.6.2")

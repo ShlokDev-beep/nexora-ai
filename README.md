@@ -1,95 +1,37 @@
-# NEXORA AI v5
+# NEXORA AI 6.0 Local
 
-Private, cloud-powered Android AI assistant. Floating overlay interface backed by NVIDIA NIM.
-
-## Features
-
-- **Floating pill overlay** — Compact, draggable, dynamically expands with conversation
-- **NVIDIA NIM integration** — Direct HTTPS API, streaming responses, model selection
-- **Persistent PhoneChat** — Single conversation survives reboots, process death
-- **Intelligent local memory** — Selective extraction, relevance-ranked retrieval, no external embeddings
-- **Secure credentials** — API key encrypted via Android Keystore (AES-GCM)
-- **Voice activation** — Moto Shake / default assistant integration
-- **Markdown rendering** — Headings, code blocks, tables, lists via Markwon
-- **Import/Export** — JSON migration from Open WebUI or backup
-
-## Requirements
-
-- Android 9+ (API 28)
-- NVIDIA NIM API key (get one at https://build.nvidia.com)
-- Overlay permission (granted on first launch)
-- Microphone permission (for voice input)
-
-## Build
-
-### Code On The Go (on device)
-
-1. Import project folder
-2. Edit project files in COTG. KSP2 may not compile locally on COTG.
-3. Push to GitHub Actions to compile and install the resulting APK.
-
-### GitHub Actions / CLI
-
-The workflow provisions Gradle 9.6.1, Java 17 and Android SDK 36. The source archive does not include a complete Gradle wrapper.
-
-```bash
-gradle :app:assembleDebug
-```
+Private Android floating assistant connected to Ollama on the same phone. No NVIDIA API key, hosted model endpoint, or laptop server.
 
 ## Setup
 
-1. Launch app → grants overlay permission
-2. Tap floating pill → Settings (gear icon)
-3. Enter your NVIDIA NIM API key
-4. Fetch models → select one
-5. Optionally enable automatic memory, then tap Connect. Reopen the overlay after closing Settings.
+Install and open Termux, install Ollama at its standard executable path ($PREFIX/bin/ollama), and edit ~/.termux/termux.properties to contain:
 
-## Usage
+    allow-external-apps = true
 
-- **Moto Shake** (or long-press power/home) → opens overlay
-- **Tap pill** → type or voice input
-- **Auto-expands** → shows history, scrolls to latest
-- **Drag** → move anywhere on screen
-- **Settings** → gear icon in expanded view
-- **Close** → X closes the overlay; the up-arrow collapses to the pill
+Run termux-reload-settings in Termux. This enables command execution for apps explicitly granted Termux's RUN_COMMAND permission, so grant it only to trusted apps. In NEXORA Settings tap "Allow automatic Ollama startup", approve the Android permission (under App permissions > Additional permissions if necessary), then tap Fetch models. NEXORA starts a fixed Ollama command in Termux's background, with loopback binding and cloud features disabled, and waits for the local API. When the server is already running, it is reused. If the server stops, the next fetch or chat attempts to restart it. No root or boot service is needed.
 
-## Architecture
+With the local server running, download the model once in Termux:
 
-```
-NexoraOverlayService (Foreground Service)
-    ├── WindowManager overlay (View-based)
-    ├── NexoraOverlayViewModel (Lifecycle-aware)
-    ├── NexoraRepository (Room DAOs)
-    │   ├── Chat (PhoneChat singleton)
-    │   ├── Message (local persistence)
-    │   └── Memory (local facts)
-    ├── NimApiClient (OkHTTP + SSE streaming)
-    └── MemoryManager (LLM-based extraction + keyword relevance)
-```
+    ollama pull qwen3:0.6b
 
-## Data Storage
+Fetch models again and select qwen3:0.6b. Save/check connection. The server is started on demand rather than at boot; Android may stop Termux under memory pressure, and may restrict background launches. If a launch is blocked, open NEXORA Settings and tap Fetch models. Use a trusted local Ollama server only; an existing server should also be configured with OLLAMA_NO_CLOUD=1. The model is downloaded separately, not bundled in the APK. Model download needs internet; local chat works offline once installed. Speech recognition may still use the phone's configured speech engine and internet.
 
-All data stored locally in Room database (`nexora_database`):
-- `chats` — PhoneChat metadata
-- `messages` — Full conversation history
-- `memories` — Extracted facts with confidence scores
+## Features
 
-API key encrypted in `SharedPreferences` via Android Keystore.
+- Existing orange/black floating overlay, drag, expand, voice input and default assistant activation.
+- Streaming native Ollama chat with thinking disabled, 2,048-token context and up to 256 generated tokens.
+- Full local Room chat history; only a bounded recent window and up to three matching memories are passed to the model.
+- Optional local memory for short preferences and explicit remember requests, with simple keyword recall and best-effort sensitive-data filtering. No model calls for memory.
+- JSON backup, import and clear operations. Existing database and exports remain compatible.
 
-## Migration from Open WebUI
+## Build and install
 
-1. Export conversations/memories from Open WebUI as JSON
-2. Transform to NEXORA format (see `MIGRATION.md`)
-3. In Settings → Import Data (select JSON file)
+GitHub Actions provisions Java 17, Android SDK 36 and Gradle 9.6.1 and uploads the debug APK as Nexora-AI. Run locally with Gradle:
 
-## Privacy
+    gradle :app:assembleDebug
 
-- No telemetry, no tracking
-- Conversations + relevant memories sent to NVIDIA NIM only
-- API key is encrypted at rest; it is sent in the HTTPS Authorization header to NVIDIA for authentication
-- Automatic memory is opt-in. The Room database and exported JSON are not encrypted by the app.
-- No local model execution
+The app retains the package ID com.nexora.quickai; Android requires an APK signed with the same key to update in place. Export your data before uninstalling if the previous signing key differs. Install the APK, set NEXORA as Digital Assistant, and grant overlay permission.
 
-## License
+## Privacy and limitations
 
-Personal project. Not for commercial distribution.
+NEXORA uses a fixed loopback endpoint with no redirects or API credentials. The Ollama server should stay bound to the loopback address with cloud features disabled. Ollama still runs in Termux independently of the Android app. The app can start it through a fixed command after explicit permission; prompts never become shell commands. A small model can be wrong or slow and may be stopped by Android under memory pressure. Chat and memory are saved locally, and exports are readable JSON. Do not store secrets in conversations or memories. Legacy cloud credentials are removed from preferences when the local configuration is initialized.

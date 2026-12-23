@@ -1,8 +1,11 @@
 
-name: Build APK
+name: Build APK v6
+run-name: "Nexora AI v6 | Build #${{ github.run_number }}"
 
 on:
   push:
+    branches: [main]
+  pull_request:
     branches: [main]
   workflow_dispatch:
 

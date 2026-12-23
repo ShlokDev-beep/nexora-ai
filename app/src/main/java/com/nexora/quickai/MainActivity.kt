@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
                         Spacer(Modifier.height(12.dp))
                         Text("Your private AI assistant.", style = MaterialTheme.typography.bodyLarge)
                         Spacer(Modifier.height(8.dp))
-                        Text("Powered by NVIDIA NIM", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Powered by local Ollama", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(24.dp))
                         Button(onClick = {
                             startActivity(

@@ -35,8 +35,29 @@ class NexoraVoiceInteractionSession(
     private val sessionContext: android.content.Context
 ) : VoiceInteractionSession(sessionContext) {
 
+    // Session and overlay callbacks run on the main thread in the same process.
+    companion object {
+        private var active: NexoraVoiceInteractionSession? = null
+
+        fun finishActive() {
+            active?.finish()
+        }
+    }
+
+    override fun onPrepareShow(args: Bundle?, showFlags: Int) {
+        super.onPrepareShow(args, showFlags)
+        // The overlay owns the UI. Do not create a second assistant window.
+        setUiEnabled(false)
+    }
+
+    override fun onDestroy() {
+        if (active === this) active = null
+        super.onDestroy()
+    }
+
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
+        active = this
 
         Log.i(TAG, "NEXORA assistant invoked. Flags: $showFlags")
 
@@ -51,11 +72,9 @@ class NexoraVoiceInteractionSession(
 
             Log.i(TAG, "Assistant activity launch requested")
 
-            // Hide the assistant session after handing off activation.
-            hide()
-
         } catch (e: Exception) {
             Log.e(TAG, "Assistant launch failed", e)
+            finish()
         }
     }
 }
